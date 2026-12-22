@@ -22,13 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * BoatPlus（合并原 BoatPlus 与 BoatStep）。
+ * BoatPlus
  *
- * 本插件提供：
- * - 拴绳交互：Shift + 空手右键转移下游拴绳；船破坏时掉落拴绳；
- * - 船只机动：冰面/水面边缘自动跨越台阶、水下防下沉。
- *
- * 所有功能开关和数值都在 config.yml 中配置；原版船驾驶、拉回和断绳逻辑保持不变。
+ * 所有功能开关在 config.yml 中配置；原版船驾驶、拉回和断绳逻辑保持不变。
  */
 public final class BoatPlus extends JavaPlugin implements Listener {
 
@@ -231,9 +227,9 @@ public final class BoatPlus extends JavaPlugin implements Listener {
                     }
                     previous = boat;
                 }
-                sender.sendMessage("§a已生成 3 艘测试船。");
+                sender.sendMessage("§a已生成3测试船。");
                 if (first != null) {
-                    sender.sendMessage("§7第一条: " + first.getUniqueId());
+                    sender.sendMessage("§71: " + first.getUniqueId());
                 }
                 return true;
             }

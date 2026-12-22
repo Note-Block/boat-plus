@@ -25,13 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * BoatPlus 中的船只机动模块（原 BoatStep）。
- *
- * 负责：
- * - 船在冰面/水面边缘提前跨越台阶；
- * - 水下船防止持续下沉。
- *
- * 所有数值和开关由 BoatPlus/config.yml 的 step、anti-sink 段控制。
+ * BoatPlus。
  */
 public final class BoatStepController implements Listener {
 
@@ -243,7 +237,7 @@ public final class BoatStepController implements Listener {
         Vector keep = new Vector(motion.getX(), 0.0, motion.getZ());
 
         if (controller != null) {
-            // 玩家驾驶的船：只发 ClientboundMoveVehiclePacket（只改位置，不改速度）。
+            // 玩家驾驶的船：只发 ClientboundMoveVehiclePacket。
             Vector teleportOffset = new Vector(
                     to.getX() - boat.getLocation().getX(), 0.0,
                     to.getZ() - boat.getLocation().getZ());

@@ -2,7 +2,7 @@ name: BoatPlus
 version: 1.1.0
 main: org.noteblock.boatplus.BoatPlus
 api-version: '1.21'
-description: 船只拴绳交互 + 自动跨台阶 + 水下防下沉，全部可在配置中开关
+description: 船只拴绳交互 自动跨台阶 水下防下沉
 commands:
   boatplus:
     description: BoatPlus 管理命令
