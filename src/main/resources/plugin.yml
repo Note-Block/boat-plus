@@ -1,0 +1,13 @@
+name: BoatPlus
+version: 1.0.0
+main: org.noteblock.boatplus.BoatPlus
+api-version: '1.21'
+description: 船只水中速度倍率 + 被拴船只驾驶拉回/取绳/破坏掉落
+commands:
+  boatplus:
+    description: BoatPlus 管理命令
+    usage: /boatplus reload | /boatplus debug info | /boatplus debug test
+    permission: boatplus.admin
+permissions:
+  boatplus.admin:
+    default: op
