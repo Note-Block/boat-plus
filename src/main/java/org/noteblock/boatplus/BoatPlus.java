@@ -22,25 +22,70 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * BoatPlus（仅拴绳交互，完全不改船的移动/速度）
- * - shift + 空手右键任意绳结持有者（船/生物，不含玩家）：把它的下游绳转给玩家
- * - 船被破坏：上下游每根绳各掉 1 个拴绳
- * 船的驾驶、拉回、断绳全部交给原版。
+ * BoatPlus（合并原 BoatPlus 与 BoatStep）。
+ *
+ * 本插件提供：
+ * - 拴绳交互：Shift + 空手右键转移下游拴绳；船破坏时掉落拴绳；
+ * - 船只机动：冰面/水面边缘自动跨越台阶、水下防下沉。
+ *
+ * 所有功能开关和数值都在 config.yml 中配置；原版船驾驶、拉回和断绳逻辑保持不变。
  */
 public final class BoatPlus extends JavaPlugin implements Listener {
 
     private boolean debug;
 
+    private boolean leashEnabled;
+    private boolean transferOnRightClick;
+    private boolean dropOnBoatBreak;
+    private int dropCountPerLeash;
+    private double leashSearchRadius;
+    private boolean requireSneaking;
+    private boolean requireEmptyHand;
+    private boolean onlyWhenNotRidingOtherEntity;
+
+    private BoatStepController stepController;
+
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        debug = getConfig().getBoolean("debug", false);
+        stepController = new BoatStepController(this);
+        loadPluginConfig();
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("BoatPlus 已启用(仅拴绳交互, 船驾驶完全原版) - BoatPlus enabled (leash interaction only, vanilla boat driving)");
+        getServer().getPluginManager().registerEvents(stepController, this);
+        stepController.start();
+        getLogger().info("BoatPlus 已启用（拴绳交互 + 船只跨台阶/防下沉）- BoatPlus enabled");
+    }
+
+    @Override
+    public void onDisable() {
+        if (stepController != null) {
+            stepController.shutdown();
+        }
+        getLogger().info("BoatPlus 已关闭 - BoatPlus disabled");
+    }
+
+    private void loadPluginConfig() {
+        debug = getConfig().getBoolean("debug", false);
+
+        leashEnabled = getConfig().getBoolean("leash.enabled", true);
+        transferOnRightClick = getConfig().getBoolean("leash.transfer-on-right-click", true);
+        dropOnBoatBreak = getConfig().getBoolean("leash.drop-on-boat-break", true);
+        dropCountPerLeash = Math.max(0, getConfig().getInt("leash.drop-count-per-leash", 1));
+        leashSearchRadius = Math.max(1.0, getConfig().getDouble("leash.search-radius", 16.0));
+        requireSneaking = getConfig().getBoolean("leash.require-sneaking", true);
+        requireEmptyHand = getConfig().getBoolean("leash.require-empty-hand", true);
+        onlyWhenNotRidingOtherEntity = getConfig().getBoolean("leash.only-when-not-riding-other-entity", true);
+
+        if (stepController != null) {
+            stepController.reload(getConfig());
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInteractEntity(PlayerInteractEntityEvent event) {
+        if (!leashEnabled || !transferOnRightClick) {
+            return;
+        }
         if (event.getHand() != EquipmentSlot.HAND) {
             return;
         }
@@ -48,19 +93,22 @@ public final class BoatPlus extends JavaPlugin implements Listener {
             return;
         }
         Player player = event.getPlayer();
+        if (requireSneaking && !player.isSneaking()) {
+            return;
+        }
+        if (onlyWhenNotRidingOtherEntity && player.getVehicle() != null && player.getVehicle() != holder) {
+            return;
+        }
+        if (requireEmptyHand
+                && (!player.getInventory().getItemInMainHand().getType().isAir()
+                || !player.getInventory().getItemInOffHand().getType().isAir())) {
+            return;
+        }
+
         debugLog("交互实体: " + holder.getType() + " sneaking=" + player.isSneaking()
                 + " vehicle=" + (player.getVehicle() == null ? "无" : player.getVehicle().getType()));
-        if (!player.isSneaking()) {
-            return;
-        }
-        if (player.getVehicle() != null && player.getVehicle() != holder) {
-            return;
-        }
-        if (!player.getInventory().getItemInMainHand().getType().isAir()
-                || !player.getInventory().getItemInOffHand().getType().isAir()) {
-            return;
-        }
-        List<Leashable> downstream = findLeashedTo(holder);
+
+        List<Leashable> downstream = findLeashedTo(holder, leashSearchRadius);
         debugLog("实体 " + holder.getUniqueId() + " 下游绳=" + downstream.size());
         if (downstream.isEmpty()) {
             return;
@@ -84,11 +132,14 @@ public final class BoatPlus extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onVehicleDestroy(VehicleDestroyEvent event) {
+        if (!leashEnabled || !dropOnBoatBreak) {
+            return;
+        }
         if (!(event.getVehicle() instanceof Boat boat)) {
             return;
         }
         Location loc = boat.getLocation();
-        for (Leashable leashed : findLeashedTo(boat)) {
+        for (Leashable leashed : findLeashedTo(boat, leashSearchRadius)) {
             leashed.setLeashHolder(null);
             dropLead(loc);
         }
@@ -101,9 +152,9 @@ public final class BoatPlus extends JavaPlugin implements Listener {
         }
     }
 
-    private List<Leashable> findLeashedTo(Entity holder) {
+    private List<Leashable> findLeashedTo(Entity holder, double radius) {
         List<Leashable> result = new ArrayList<>();
-        for (Entity nearby : holder.getNearbyEntities(16.0, 16.0, 16.0)) {
+        for (Entity nearby : holder.getNearbyEntities(radius, radius, radius)) {
             if (!(nearby instanceof Leashable leashable)) {
                 continue;
             }
@@ -119,10 +170,12 @@ public final class BoatPlus extends JavaPlugin implements Listener {
     }
 
     private void dropLead(Location loc) {
-        loc.getWorld().dropItemNaturally(loc, new ItemStack(Material.LEAD));
+        for (int i = 0; i < dropCountPerLeash; i++) {
+            loc.getWorld().dropItemNaturally(loc, new ItemStack(Material.LEAD));
+        }
     }
 
-    private void debugLog(String text) {
+    void debugLog(String text) {
         if (debug) {
             getLogger().info("[debug] " + text);
         }
@@ -141,8 +194,7 @@ public final class BoatPlus extends JavaPlugin implements Listener {
         }
         String sub = args[0].toLowerCase();
         if ("reload".equals(sub)) {
-            reloadConfig();
-            debug = getConfig().getBoolean("debug", false);
+            loadPluginConfig();
             getLogger().info("BoatPlus 配置已重载 - config reloaded");
             sender.sendMessage("§aBoatPlus 配置已重载。");
             return true;
@@ -156,7 +208,9 @@ public final class BoatPlus extends JavaPlugin implements Listener {
                 return true;
             }
             if ("info".equals(action)) {
-                sender.sendMessage("§eBoatPlus(仅拴绳交互) debug=" + debug);
+                sender.sendMessage("§eBoatPlus debug=" + debug
+                        + " 拴绳=" + leashEnabled + " 跨台阶=" + getConfig().getBoolean("step.enabled", true)
+                        + " 防下沉=" + getConfig().getBoolean("anti-sink.enabled", true));
                 return true;
             }
             if ("test".equals(action)) {
